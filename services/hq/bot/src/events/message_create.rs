@@ -180,12 +180,17 @@ async fn handle_message_create(
             // loss is a setting or a fault: a session elsewhere in the guild
             // that the reading rule excluded is ordinary, while no session at
             // all means nobody in this guild could have heard the message.
-            let sessions = service
-                .playback
-                .sessions_in_guild(guild_id)
-                .await
-                .unwrap_or_default();
-            let reason = if sessions.is_empty() {
+            let sessions = service.playback.bot_voice_presence(guild_id).await;
+            let reason = match sessions {
+                // No presence source: cannot tell, so do not claim a loss.
+                None => {
+                    tracing::warn!(
+                        guild_id = %guild_id,
+                        "no voice-presence source; cannot tell whether this guild has a session"
+                    );
+                    DroppedReason::NotInChannel
+                }
+                Some(sessions) if sessions.is_empty() => {
                 // The one line to read when a user says Zako ignored them: it
                 // carries where the author was, what rule applied, and that the
                 // guild had no session at all.
@@ -201,9 +206,9 @@ async fn handle_message_create(
                     text_reading_rule = ?settings.text_reading_rule,
                     "no Zako session in this guild; the message has nowhere to be read"
                 );
-                DroppedReason::NoBotSession
-            } else {
-                DroppedReason::NotInChannel
+                    DroppedReason::NoBotSession
+                }
+                Some(_) => DroppedReason::NotInChannel,
             };
             service.playback.record_dropped(
                 reason,

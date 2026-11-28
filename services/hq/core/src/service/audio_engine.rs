@@ -115,6 +115,27 @@ impl AudioEngineService {
         }
     }
 
+    /// Voice channels of `guild_id` that Discord says a Zako bot is sitting in,
+    /// read from the presence cache alone.
+    ///
+    /// `None` means "no presence source is installed, so this cannot be
+    /// answered" — deliberately distinct from an empty list, because the caller
+    /// counts an empty list as a lost message and must not do that when the
+    /// answer is simply unknown. Unlike [`Self::get_sessions_in_guild`] this
+    /// makes no engine RPC: it is the same signal that produced an empty
+    /// routing result, at no extra cost.
+    pub async fn bot_voice_presence(&self, guild_id: GuildId) -> Option<Vec<ChannelId>> {
+        let presence = self.presence()?;
+        let bot_ids = self.zako_bot_ids().await;
+        Some(
+            presence
+                .bot_voice_states(u64::from(guild_id), &bot_ids)
+                .into_iter()
+                .map(|(channel, _)| ChannelId::from(channel))
+                .collect(),
+        )
+    }
+
     /// The engine serving `(guild_id, channel_id)`, identified by which bot
     /// Discord says is in that channel.
     ///

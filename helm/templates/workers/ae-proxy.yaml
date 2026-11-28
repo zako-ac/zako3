@@ -41,6 +41,8 @@ spec:
               value: {{ .Values.aeProxy.maxPending | quote }}
             - name: ZK_AEP_ROUTE_IDLE_SECONDS
               value: {{ .Values.aeProxy.routeIdleSeconds | quote }}
+            - name: ZK_AEP_LOOKUP_TIMEOUT_MS
+              value: {{ .Values.aeProxy.lookupTimeoutMs | default 2000 | quote }}
             - name: METRICS_PORT
               value: {{ .Values.aeProxy.metricsPort | quote }}
             {{- include "zako3.sharedEnv" . | nindent 12 }}

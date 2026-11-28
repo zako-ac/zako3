@@ -51,6 +51,7 @@ Every piece of state is capped, and each cap is separate on purpose.
 | `ZK_AEP_MAX_NEGATIVE` | 4096 | Ids remembered as unroutable |
 | `ZK_AEP_ROUTE_IDLE_SECONDS` | 300 | Idle before a route is swept |
 | `ZK_AEP_NEGATIVE_TTL_SECONDS` | 5 | How long "no route" is believed |
+| `ZK_AEP_LOOKUP_TIMEOUT_MS` | 2000 | One route lookup, before the id is treated as unroutable |
 
 Negative entries get their own budget because the ids in them are
 attacker-chosen: sharing one budget would let a spray of guessed ids evict every

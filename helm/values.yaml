@@ -177,6 +177,11 @@ aeProxy:
   publicAddr: ""
   nodeAffinity: {}
   metricsPort: 9095
+  # How long one route lookup may take before the relay gives up on it. Bounded
+  # so a stuck registry read cannot hold a request id indefinitely: past this the
+  # id is counted as `aeproxy_route_lookups_total{result="timeout"}`, logged, and
+  # marked unroutable instead of eating the whole transfer in silence.
+  lookupTimeoutMs: 2000
   # Concurrent request ids. Eviction is load-bearing here rather than a safety
   # net, because HQ's routes carry a one-hour TTL and are not always deleted on
   # completion — watch aeproxy_routes_evicted_total before lowering this.

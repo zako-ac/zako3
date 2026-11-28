@@ -135,6 +135,7 @@ pub async fn run(
                         true
                     }
                 });
+                let mut needs_lookup = false;
                 for (datagram, from) in held {
                     match table.route(r.id, from, now) {
                         Decision::ToSink(to) => forward(&socket, &datagram, to, "to_sink").await,
@@ -142,10 +143,27 @@ pub async fn run(
                         Decision::Drop(reason) => {
                             metrics::DROPPED.with_label_values(&[label(reason)]).inc();
                         }
-                        Decision::Lookup | Decision::Pending => {
+                        // The table forgot this id again while its datagrams
+                        // were in hand — the negative cache is full and evicts
+                        // rather than growing. Leaving it alone would put the id
+                        // back in the held-and-dropped state this whole change
+                        // is about, so ask again.
+                        Decision::Lookup => {
+                            needs_lookup = true;
+                            metrics::DROPPED.with_label_values(&["resolving"]).inc();
+                        }
+                        Decision::Pending => {
                             metrics::DROPPED.with_label_values(&["resolving"]).inc();
                         }
                     }
+                }
+                if needs_lookup {
+                    spawn_lookup(
+                        Arc::clone(&routes),
+                        resolved_tx.clone(),
+                        r.id,
+                        cfg.lookup_timeout,
+                    );
                 }
                 metrics::ROUTES.set(table.live_routes() as i64);
             }

@@ -548,19 +548,16 @@ impl PlaybackService {
         record_early_drop(reason, guild_id, channel_id, discord_user_id, message_id);
     }
 
-    /// Voice channels of `guild_id` that a Zako bot is connected to.
+    /// Voice channels of `guild_id` a Zako bot is sitting in, from Discord's
+    /// voice state; `None` when that cannot be known.
     ///
     /// The message path asks this to tell "a session exists but the rules
     /// excluded this message" from "the guild has no session at all": the first
     /// is an ordinary setting, the second is a message nobody will ever hear.
-    pub async fn sessions_in_guild(&self, guild_id: GuildId) -> CoreResult<Vec<ChannelId>> {
-        Ok(self
-            .audio_engine
-            .get_sessions_in_guild(guild_id)
-            .await?
-            .into_iter()
-            .map(|s| s.channel_id)
-            .collect())
+    /// Presence rather than a session RPC, because this runs on the empty-
+    /// routing path — exactly the path a wedged engine makes slow.
+    pub async fn bot_voice_presence(&self, guild_id: GuildId) -> Option<Vec<ChannelId>> {
+        self.audio_engine.bot_voice_presence(guild_id).await
     }
 
     /// Determines which voice channels should receive TTS audio given the user's
@@ -825,22 +822,10 @@ pub fn record_early_drop(
     let payload = drop.to_json();
     if reason == DroppedReason::NoBotSession {
         // Not an ordinary state: the guild had no session, so nobody there
-        // could have heard this message. `info` and a counter, because a
-        // debug-only line is the same thing as no line for anyone who is not
-        // already staring at this guild.
-        tracing::info!(
-            dropped_reason = reason.as_str(),
-            guild_id = %drop.guild_id,
-            channel_id = %drop.channel_id,
-            user_id = %drop.user_id,
-            message_id = drop.message_id.as_deref().unwrap_or(""),
-            track_id = "",
-            attempts = 0,
-            payload = %payload,
-            "message not played: no Zako session in this guild"
-        );
+        // could have heard this message. Counted rather than only logged —
+        // the caller already writes the `info` line, with the fields this
+        // function does not have (the author's voice channel, the rule).
         crate::metrics::record_message_unreadable(reason.as_str());
-        return;
     }
     tracing::debug!(
         dropped_reason = reason.as_str(),

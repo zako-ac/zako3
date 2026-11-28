@@ -85,8 +85,9 @@ is visible in the channel while HQ believes no session exists.
    rule, and counted in `hq_messages_unreadable_total{reason}` — a counter that
    only covers messages nobody could have heard, so it does not drown in
    `mapping_empty`.
-3. `c1-flux`: a PodMonitor for ae-proxy and two rules,
-   `ZakoAudioRelayLookupTimeout` and `ZakoTtsNoBotSession`.
+3. `c1-flux` (separate change, same evening): a PodMonitor for ae-proxy and two
+   rules, `ZakoAudioRelayLookupTimeout` and `ZakoTtsNoBotSession`. The counters
+   this repository now emits are useless until that scrape exists.
 
 ## What this does not settle
 
