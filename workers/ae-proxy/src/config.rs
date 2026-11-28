@@ -29,6 +29,9 @@ pub struct Config {
     /// opening packets of a transfer arrive before its route is known, and a
     /// sender that opens with a burst can lose all of them at once.
     pub max_pending: usize,
+    /// Datagrams one request id may hold while its route resolves. Must cover
+    /// one transfer's opening burst; see [`crate::relay::RelayConfig`].
+    pub max_pending_per_id: usize,
     /// Cap on remembered-unroutable ids, held separately from live routes.
     ///
     /// Same map would mean an attacker choosing 128-bit ids could evict every
@@ -54,13 +57,16 @@ impl Config {
                 "0.0.0.0:{}",
                 var("METRICS_PORT").unwrap_or_else(|| "9095".to_string())
             ),
-            redis_url: var("REDIS_URL")
-                .ok_or_else(|| anyhow::anyhow!("REDIS_URL is required"))?,
+            redis_url: var("REDIS_URL").ok_or_else(|| anyhow::anyhow!("REDIS_URL is required"))?,
             otlp_endpoint: var("OTLP_ENDPOINT"),
             max_routes: parse("ZK_AEP_MAX_ROUTES", 4096),
             route_idle: Duration::from_secs(parse("ZK_AEP_ROUTE_IDLE_SECONDS", 300)),
             negative_ttl: Duration::from_secs(parse("ZK_AEP_NEGATIVE_TTL_SECONDS", 5)),
-            max_pending: parse("ZK_AEP_MAX_PENDING", 512),
+            max_pending: parse("ZK_AEP_MAX_PENDING", 8192),
+            max_pending_per_id: parse(
+                "ZK_AEP_MAX_PENDING_PER_ID",
+                crate::relay::DEFAULT_MAX_PENDING_PER_ID,
+            ),
             max_negative: parse("ZK_AEP_MAX_NEGATIVE", 4096),
             lookup_timeout: Duration::from_millis(parse("ZK_AEP_LOOKUP_TIMEOUT_MS", 2000)),
         })

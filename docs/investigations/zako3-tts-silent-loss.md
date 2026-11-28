@@ -59,6 +59,16 @@ in `Pending`, the first eight datagrams were held and every one after them was
 dropped, and the sender still reported a healthy stream. That is exactly the
 shape above.
 
+The timeout fixed only half of it. With the read bounded, the relay still held
+eight datagrams per id and shed the rest of the burst, so a stream arrived at
+the engine as a fragment: measured 2026-11-29, engine playback covered 42% of
+the audio HQ had sent while `aeproxy_datagrams_dropped_total{reason=
+"pending_per_id"}` ran at 5077 against 411 datagrams ever returned to the tap
+(no NACK recovery). The per-id allowance is now `ZK_AEP_MAX_PENDING_PER_ID`
+(default 1024) with a global budget of 8192 datagrams, and
+`tests/relay.rs::a_burst_that_arrives_during_the_lookup_is_held_whole` asserts
+the relay sheds nothing for a burst that lands during a lookup.
+
 ### B is the "Zako was in the room" case
 
 `resolve_tts_channels` returns an empty list when `get_sessions_in_guild` has no

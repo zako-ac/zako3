@@ -58,6 +58,20 @@ pub struct RelayConfig {
     /// One global budget rather than one per request id: the ids are
     /// attacker-chosen, so a per-id allowance multiplies straight into memory.
     pub max_pending: usize,
+    /// Datagrams one request id may hold while its route resolves.
+    ///
+    /// The global budget bounds memory; this bounds *fairness*: without it a
+    /// single id spraying while its lookup is in flight would fill the whole
+    /// budget and deny every other transfer its opening window.
+    ///
+    /// It must be at least one transfer's opening burst. A sender streams its
+    /// whole track as fast as its window allows and every datagram of it lands
+    /// inside one Redis read; at 8 the relay shed about half of every TTS
+    /// stream and the listener heard a fraction of each sentence (measured
+    /// 2026-11-29: 5077 `pending_per_id` drops against 411 datagrams returned
+    /// to the tap, so nothing was recovering them, and engine playback covered
+    /// 42% of the audio HQ reported sending).
+    pub max_pending_per_id: usize,
     pub route_idle: Duration,
     pub negative_ttl: Duration,
     /// How long one route lookup may run before it is given up on. See
@@ -87,6 +101,7 @@ pub async fn run(
     // guessed request ids stall the relay behind Redis round-trips.
     let (resolved_tx, mut resolved_rx) = mpsc::channel::<Resolution>(1024);
     let mut pending: VecDeque<Pending> = VecDeque::new();
+    let per_id_cap = per_id_allowance(cfg.max_pending, cfg.max_pending_per_id);
     let mut sweeper = tokio::time::interval(Duration::from_secs(10));
     sweeper.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -104,7 +119,14 @@ pub async fn run(
                     Decision::ToSink(to) => forward(&socket, &buf[..len], to, "to_sink").await,
                     Decision::ToTap(to) => forward(&socket, &buf[..len], to, "to_tap").await,
                     Decision::Lookup => {
-                        hold(&mut pending, cfg.max_pending, id, &buf[..len], from);
+                        hold(
+                            &mut pending,
+                            cfg.max_pending,
+                            per_id_cap,
+                            id,
+                            &buf[..len],
+                            from,
+                        );
                         spawn_lookup(
                             Arc::clone(&routes),
                             resolved_tx.clone(),
@@ -113,7 +135,14 @@ pub async fn run(
                         );
                     }
                     Decision::Pending => {
-                        hold(&mut pending, cfg.max_pending, id, &buf[..len], from);
+                        hold(
+                            &mut pending,
+                            cfg.max_pending,
+                            per_id_cap,
+                            id,
+                            &buf[..len],
+                            from,
+                        );
                     }
                     Decision::Drop(reason) => {
                         metrics::DROPPED.with_label_values(&[label(reason)]).inc();
@@ -195,17 +224,42 @@ struct Pending {
     since: Instant,
 }
 
-/// Datagrams one request id may hold while its route resolves.
+/// Datagrams one request id may hold while its route resolves — default for
+/// [`RelayConfig::max_pending_per_id`].
 ///
 /// The global budget bounds memory; this bounds *fairness*. Without it a single
 /// id spraying while its lookup is in flight fills the whole budget and denies
 /// every other transfer its opening window — and the ids are attacker-chosen,
 /// so that is a cheap thing to do on purpose.
-const MAX_PENDING_PER_ID: usize = 8;
+///
+/// 8 was too small to serve its actual purpose. A TTS stream is 50–150
+/// datagrams and the sender emits them as fast as its window allows, so almost
+/// all of a stream arrived inside the one Redis read and the relay shed
+/// everything past the first 8. The receiver then held a fragment: playback
+/// ran at 42% of the audio HQ had sent, and no NACK was coming back to recover
+/// the rest (411 datagrams returned to the tap against 5077 shed).
+///
+/// 1024 rather than 512 because protofish4's default sender window is 512
+/// outstanding frames: a saturated window parked during a lookup holds exactly
+/// 512 `Data`s and then the `End`, so an allowance of 512 would evict the first
+/// frame on the one path the drop-oldest rule exists to protect.
+pub const DEFAULT_MAX_PENDING_PER_ID: usize = 1024;
+
+/// What one request id may really hold, given the global budget.
+///
+/// Clamped to a quarter of the global budget, so neither an operator nor a
+/// chart that still carries the old 512 global can let a single id take
+/// everything: a per-id allowance as large as the global one is no fairness at
+/// all. The floor keeps a deliberately small global budget from making the
+/// allowance useless.
+fn per_id_allowance(cap: usize, requested: usize) -> usize {
+    requested.min((cap / 4).max(8))
+}
 
 fn hold(
     pending: &mut VecDeque<Pending>,
     cap: usize,
+    per_id_cap: usize,
     id: protofish4::RequestId,
     datagram: &[u8],
     from: SocketAddr,
@@ -219,11 +273,13 @@ fn hold(
     // survives: a missing `Data` is a gap the receiver NACKs back, but the
     // sender never retransmits `End`, so dropping the tail hangs the transfer
     // until its finalize timeout and fails it outright.
-    if pending.iter().filter(|p| p.id == id).count() >= MAX_PENDING_PER_ID {
+    if pending.iter().filter(|p| p.id == id).count() >= per_id_cap {
         if let Some(oldest) = pending.iter().position(|p| p.id == id) {
             pending.remove(oldest);
         }
-        metrics::DROPPED.with_label_values(&["pending_per_id"]).inc();
+        metrics::DROPPED
+            .with_label_values(&["pending_per_id"])
+            .inc();
     }
     pending.push_back(Pending {
         id,
@@ -306,5 +362,53 @@ fn label(reason: DropReason) -> &'static str {
         DropReason::NotAParty => "not_a_party",
         DropReason::NoTapYet => "no_tap_yet",
         DropReason::Full => "table_full",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn addr(port: u16) -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+
+    #[test]
+    fn an_id_over_its_allowance_sheds_its_oldest_datagram() {
+        let id = protofish4::RequestId(uuid::Uuid::new_v4());
+        let mut pending: VecDeque<Pending> = VecDeque::new();
+        for frame in 0..5u8 {
+            hold(&mut pending, 100, 3, id, &[frame], addr(9000));
+        }
+        let kept: Vec<u8> = pending.iter().map(|p| p.datagram[0]).collect();
+        assert_eq!(
+            kept,
+            vec![2, 3, 4],
+            "the newest datagrams must survive: `End` is never retransmitted, so \
+             shedding the tail hangs the transfer instead of leaving a NACKable gap"
+        );
+    }
+
+    #[test]
+    fn a_held_datagram_that_does_not_fit_the_global_budget_is_refused() {
+        let id = protofish4::RequestId(uuid::Uuid::new_v4());
+        let mut pending: VecDeque<Pending> = VecDeque::new();
+        for frame in 0..3u8 {
+            hold(&mut pending, 2, 100, id, &[frame], addr(9000));
+        }
+        let kept: Vec<u8> = pending.iter().map(|p| p.datagram[0]).collect();
+        assert_eq!(kept, vec![0, 1], "the global cap is the harder limit");
+    }
+
+    #[test]
+    fn one_id_cannot_take_more_than_a_quarter_of_the_global_budget() {
+        assert_eq!(per_id_allowance(8192, 1024), 1024);
+        assert_eq!(
+            per_id_allowance(512, 1024),
+            128,
+            "a chart that still carries the old 512 global must not let one id \
+             hold the whole budget"
+        );
+        assert_eq!(per_id_allowance(8, 1024), 8, "a tiny budget still works");
     }
 }

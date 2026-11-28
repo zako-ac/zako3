@@ -39,6 +39,8 @@ spec:
               value: {{ .Values.aeProxy.maxRoutes | quote }}
             - name: ZK_AEP_MAX_PENDING
               value: {{ .Values.aeProxy.maxPending | quote }}
+            - name: ZK_AEP_MAX_PENDING_PER_ID
+              value: {{ .Values.aeProxy.maxPendingPerId | default 512 | quote }}
             - name: ZK_AEP_ROUTE_IDLE_SECONDS
               value: {{ .Values.aeProxy.routeIdleSeconds | quote }}
             - name: ZK_AEP_LOOKUP_TIMEOUT_MS
