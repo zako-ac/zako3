@@ -188,7 +188,14 @@ aeProxy:
   maxRoutes: "4096"
   # Datagrams held across all in-flight route lookups together. A sender that
   # opens with a burst would otherwise lose its entire opening window.
-  maxPending: "512"
+  maxPending: "8192"
+  # Datagrams one request id may hold while its route resolves. It has to cover
+  # one transfer's opening burst: a TTS track is 50-150 datagrams and all of it
+  # lands inside one registry read. At 8 the relay shed roughly half of every
+  # stream (measured 2026-11-29: 5077 `pending_per_id` drops against 411
+  # datagrams returned to the tap, and the engine played 42% of the audio HQ
+  # had sent).
+  maxPendingPerId: "1024"
   routeIdleSeconds: "300"
   # Escape hatch for cloud load-balancer annotations on the public UDP service.
   serviceAnnotations: {}

@@ -51,6 +51,7 @@ pub async fn run() -> anyhow::Result<()> {
                 max_routes: config.max_routes,
                 max_negative: config.max_negative,
                 max_pending: config.max_pending,
+                max_pending_per_id: config.max_pending_per_id,
                 route_idle: config.route_idle,
                 negative_ttl: config.negative_ttl,
                 lookup_timeout: config.lookup_timeout,

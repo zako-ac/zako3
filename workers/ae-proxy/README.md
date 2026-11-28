@@ -47,7 +47,8 @@ Every piece of state is capped, and each cap is separate on purpose.
 | Setting | Default | Bounds |
 | --- | --- | --- |
 | `ZK_AEP_MAX_ROUTES` | 4096 | Concurrent request ids |
-| `ZK_AEP_MAX_PENDING` | 512 | Datagrams held across all in-flight lookups |
+| `ZK_AEP_MAX_PENDING` | 8192 | Datagrams held across all in-flight lookups |
+| `ZK_AEP_MAX_PENDING_PER_ID` | 1024 | Datagrams one id may hold while its route resolves (clamped to a quarter of `ZK_AEP_MAX_PENDING`) |
 | `ZK_AEP_MAX_NEGATIVE` | 4096 | Ids remembered as unroutable |
 | `ZK_AEP_ROUTE_IDLE_SECONDS` | 300 | Idle before a route is swept |
 | `ZK_AEP_NEGATIVE_TTL_SECONDS` | 5 | How long "no route" is believed |
