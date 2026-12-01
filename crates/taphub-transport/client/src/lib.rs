@@ -186,7 +186,7 @@ impl TransportClient {
             timeouts: (0..POOL_SIZE).map(|_| AtomicU32::new(0)).collect(),
             wedged_until_ms: (0..POOL_SIZE).map(|_| AtomicU64::new(0)).collect(),
             started: Instant::now(),
-            jitter: JitterConfig::default(),
+            jitter: JitterConfig::from_env(),
             resets: AtomicU64::new(0),
             consecutive_failures: AtomicU64::new(0),
             last_success_ms: AtomicU64::new(NEVER),

@@ -147,6 +147,61 @@ impl Default for JitterConfig {
     }
 }
 
+/// How long the engine waits in silence before it calls the stream over.
+///
+/// Shorter than [`JitterConfig::default`] on purpose. Fifteen seconds is a
+/// wedge detector, not a playback policy: a TTS track arrives in one burst, so
+/// a gap that outlasts a couple of seconds is a stream that will never resume,
+/// its tail lost, and every remaining second is silence a user hears while the
+/// queue behind that track stands still. Reordering and retransmission are
+/// absorbed by `playout_delay_ms` (100 ms), not by this timeout, so shortening
+/// it does not cut audio that was merely late.
+pub const DEFAULT_STALL_TIMEOUT_MS: u64 = 2_500;
+
+/// Bounds on the value. Below the reorder budget there is nothing left to wait
+/// for, and above the old fifteen seconds the setting stops doing anything.
+const MIN_STALL_TIMEOUT_MS: u64 = 200;
+const MAX_STALL_TIMEOUT_MS: u64 = 15_000;
+
+impl JitterConfig {
+    /// The engine's playback configuration: [`JitterConfig::default`] with the
+    /// stall timeout lowered to [`DEFAULT_STALL_TIMEOUT_MS`], or to
+    /// `AUDIO_JITTER_STALL_MS` when that is set and parses.
+    ///
+    /// The crate default stays at fifteen seconds because a bare buffer has no
+    /// other end-of-stream, and a library should not decide playback policy for
+    /// its callers. The engine knows a TTS track arrives in one burst, so it
+    /// asks for the shorter value here.
+    pub fn from_env() -> Self {
+        let raw = std::env::var("AUDIO_JITTER_STALL_MS").ok();
+        Self::with_stall_timeout_ms(raw.as_deref())
+    }
+
+    /// [`JitterConfig::from_env`] without the process environment, so the parse
+    /// and the clamps are testable without touching global state.
+    pub fn with_stall_timeout_ms(raw: Option<&str>) -> Self {
+        let ms = parse_stall_timeout_ms(raw).unwrap_or(DEFAULT_STALL_TIMEOUT_MS);
+        Self {
+            stall_timeout: Duration::from_millis(ms),
+            ..Self::default()
+        }
+    }
+}
+
+/// Parse the override; `None` means "not set", which is not the same as an
+/// error: `0`, an empty string, a non-number and a negative value all mean the
+/// operator did not ask for anything, and the engine default applies.
+fn parse_stall_timeout_ms(raw: Option<&str>) -> Option<u64> {
+    let raw = raw?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    match raw.parse::<u64>() {
+        Ok(0) | Err(_) => None,
+        Ok(ms) => Some(ms.clamp(MIN_STALL_TIMEOUT_MS, MAX_STALL_TIMEOUT_MS)),
+    }
+}
+
 /// Largest number of samples per channel Opus can emit for one packet.
 const MAX_SAMPLES_PER_CHANNEL: usize = 5760;
 
@@ -494,5 +549,54 @@ impl OpusJitterBuffer {
     /// Samples per channel in one nominal frame.
     fn concealment_samples(&self) -> usize {
         (self.cfg.sample_rate as u64 * self.cfg.frame_size_ms / 1000) as usize
+    }
+}
+
+#[cfg(test)]
+mod stall_timeout_tests {
+    use super::*;
+
+    #[test]
+    fn without_an_override_the_engine_uses_its_own_short_default() {
+        let cfg = JitterConfig::with_stall_timeout_ms(None);
+        assert_eq!(
+            cfg.stall_timeout,
+            Duration::from_millis(DEFAULT_STALL_TIMEOUT_MS)
+        );
+        // The library default is untouched: only the engine asks for this.
+        assert_eq!(
+            JitterConfig::default().stall_timeout,
+            Duration::from_secs(15)
+        );
+    }
+
+    #[test]
+    fn an_override_is_taken_verbatim() {
+        let cfg = JitterConfig::with_stall_timeout_ms(Some(" 900 "));
+        assert_eq!(cfg.stall_timeout, Duration::from_millis(900));
+    }
+
+    #[test]
+    fn zero_and_junk_mean_not_set() {
+        for raw in ["0", "", "  ", "soon", "-1"] {
+            let cfg = JitterConfig::with_stall_timeout_ms(Some(raw));
+            assert_eq!(
+                cfg.stall_timeout,
+                Duration::from_millis(DEFAULT_STALL_TIMEOUT_MS),
+                "raw={raw:?} should fall back to the engine default"
+            );
+        }
+    }
+
+    #[test]
+    fn the_override_is_clamped_to_the_useful_range() {
+        assert_eq!(
+            JitterConfig::with_stall_timeout_ms(Some("1")).stall_timeout,
+            Duration::from_millis(MIN_STALL_TIMEOUT_MS)
+        );
+        assert_eq!(
+            JitterConfig::with_stall_timeout_ms(Some("999999")).stall_timeout,
+            Duration::from_millis(MAX_STALL_TIMEOUT_MS)
+        );
     }
 }

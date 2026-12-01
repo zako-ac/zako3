@@ -158,6 +158,9 @@ audioEngine:
   # against `audio_queue_stale_skipped_total` in ClickStack and the engine's
   # "Dropping stale queued track" log, which carries the age.
   queueMaxAgeSecs: "90"
+  # Silence in one playback stream before it is declared over (ms). See the
+  # template: this is the per-loss cost the queue pays, not a wedge detector.
+  jitterStallMs: "2500"
 
 # --- Web frontend ---
 web:

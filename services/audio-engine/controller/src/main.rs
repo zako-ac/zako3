@@ -213,6 +213,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(
         track_watchdog_secs = config.track_watchdog_secs,
         queue_max_age_secs = config.queue_max_age_secs,
+        // The cost a lost datagram adds to the queue is this number, so it
+        // belongs in the same line as the other limits: it is the first thing
+        // to check when "지연" is reported.
+        jitter_stall_ms = zako3_opus_jitter::JitterConfig::from_env()
+            .stall_timeout
+            .as_millis() as u64,
         "Audio engine session limits configured"
     );
 
