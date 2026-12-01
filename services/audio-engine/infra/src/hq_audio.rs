@@ -206,7 +206,7 @@ impl HqAudioService {
         let hq = Arc::clone(&self.hq);
 
         tokio::spawn(async move {
-            let mut jitter = match OpusJitterBuffer::new(frames, JitterConfig::default()) {
+            let mut jitter = match OpusJitterBuffer::new(frames, JitterConfig::from_env()) {
                 Ok(j) => j,
                 Err(e) => {
                     tracing::error!(%e, "failed to create the jitter buffer");

@@ -10801,6 +10801,7 @@ dependencies = [
  "zako3-audio-engine-infra",
  "zako3-audio-probe",
  "zako3-cache-client",
+ "zako3-opus-jitter",
  "zako3-states",
  "zako3-taphub-transport-client",
  "zako3-telemetry",

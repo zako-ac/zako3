@@ -98,6 +98,15 @@ spec:
             # a numeric default would silently turn "disable" back into 90.
             - name: QUEUE_MAX_AGE_SECS
               value: '{{ .Values.audioEngine.queueMaxAgeSecs | toString | default "90" }}'
+
+            # How long playback waits in silence before it calls the stream
+            # over (milliseconds). This is the cost of a lost datagram, not a
+            # wedge detector: pf4 loses the tail of a TTS stream, and the old
+            # 15 s meant every such track held the queue for fifteen seconds.
+            # Reordering is absorbed by the 100 ms playout delay, so a short
+            # value here does not cut audio that was merely late.
+            - name: AUDIO_JITTER_STALL_MS
+              value: '{{ .Values.audioEngine.jitterStallMs | toString | default "2500" }}'
             # HQ is where this engine registers, and HQ both dispatches audio
             # commands back to the address this engine advertises and (when the
             # v4 plane is on) resolves taps. Registration is not optional:
